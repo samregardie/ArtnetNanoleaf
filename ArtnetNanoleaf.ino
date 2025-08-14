@@ -76,7 +76,6 @@ void sendArtPollReply() {
   udp.write(reply, sizeof(reply));
   udp.endPacket();
 
-  Serial.println("Sent ArtPollReply");
 }
 
 char *build_command_body(bool changed[], byte newValues[][3]) {
@@ -165,14 +164,6 @@ void loop() {
       memcpy(dmxData, packetBuffer + 18, length);
 
       process_dmx_data();
-
-      //Example: Print first 8 DMX channels
-      Serial.print("CH1-8: ");
-      for (int i = 0; i < 8; i++) {
-        Serial.print(dmxData[i]);
-        Serial.print(" ");
-      }
-      Serial.println();
     }
   }
 }
