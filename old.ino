@@ -1,0 +1,213 @@
+
+// #include <Arduino.h>
+// #include <WiFi.h>
+// #include <HTTPClient.h>
+// #include <WiFiUdp.h>
+
+
+// const char* ssid = "Big Booty Bitches";
+// const char* password = "19FRBRF69";
+
+// // DMX buffer (1-indexed: channel 1 = dmxData[0])
+// uint8_t dmxData[512] = {0};
+
+// WiFiUDP udp;
+// const int ARTNET_PORT = 6454;
+
+// #define NUM_PANELS 7
+// int panels[NUM_PANELS] = {56468, 35215, 13395, 52554, 46990, 18486, 31256};
+// int addresses[NUM_PANELS] = {1, 4, 7, 10, 13, 16, 19};
+// byte lastValues[NUM_PANELS][3];
+
+// HTTPClient http;
+
+
+
+// unsigned long lastSendTime = 0;
+// const unsigned long sendInterval = 30; // ms
+
+// void process_dmx_data();
+
+// void sendArtPollReply() {
+//   uint8_t reply[239] = {0};
+//   memcpy(reply, "Art-Net", 7);
+//   reply[8] = 0x00; reply[9] = 0x21; // OpPollReply
+
+//   // Node IP
+//   IPAddress ip = WiFi.localIP();
+//   reply[10] = ip[0]; reply[11] = ip[1];
+//   reply[12] = ip[2]; reply[13] = ip[3];
+
+//   // Port
+//   reply[14] = ARTNET_PORT >> 8;
+//   reply[15] = ARTNET_PORT & 0xFF;
+
+//   // Firmware version
+//   reply[16] = 0; reply[17] = 1;
+
+//   // OEM (arbitrary)
+//   reply[18] = 0; reply[19] = 0;
+
+//   // UBEA version
+//   reply[20] = 0;
+
+//   // Status 1
+//   reply[21] = 0b11000000; // Indicator state
+
+//   // ESTA manufacturer code
+//   reply[22] = 0; reply[23] = 0;
+
+//   // Short name
+//   strcpy((char*)&reply[26], "ESP32 Node");
+
+//   // Long name
+//   strcpy((char*)&reply[44], "ESP32 Art-Net Receiver");
+
+//   // Number of ports
+//   reply[172] = 0; reply[173] = 1; // 1 port
+
+//   // Port type (output)
+//   reply[174] = 0x80;
+
+//   // Bind IP
+//   reply[190] = ip[0]; reply[191] = ip[1];
+//   reply[192] = ip[2]; reply[193] = ip[3];
+
+//   // Send back to the ArtPoll sender
+//   udp.beginPacket(udp.remoteIP(), ARTNET_PORT);
+//   udp.write(reply, sizeof(reply));
+//   udp.endPacket();
+
+// }
+
+// char *build_command_body(bool changed[], byte newValues[][3]) {
+
+//   char animData[1024] = {0};
+//   int count = 0;
+
+//   for (int i = 0; i < NUM_PANELS; i++) {
+//     if (changed[i]) {
+//       char panelBuf[64];
+//       snprintf(panelBuf, sizeof(panelBuf), 
+//                "%d 1 %d %d %d %d %d ", 
+//                panels[i],
+//                newValues[i][0], // R
+//                newValues[i][1], // G
+//                newValues[i][2], // B
+//                0,               // W
+//                1                // T (transition time)
+//       );
+//       strcat(animData, panelBuf);
+//       count++;
+//     }
+//   }
+
+//   if (count == 0) return NULL;
+
+
+//   char *json = (char *)malloc(1200);
+//   snprintf(json, 1200,
+//            "{\"write\" : {\"command\": \"display\",\"animType\": \"static\", "
+//            "\"animData\": \"%d %s\", \"loop\": false, \"palette\": []}}",
+//            count, animData);
+
+//   return json;
+// }
+
+// void setup() {
+//   /* Start the serial connection back to the computer so that we can log
+//     messages to the Serial Monitor. Lets set the baud rate to 115200. */
+//   Serial.begin(115200);
+
+//   http.setReuse(true);
+
+//   WiFi.mode(WIFI_STA);
+//   WiFi.begin(ssid, password);
+//   Serial.print("Connecting to Wi-Fi");
+//   while (WiFi.status() != WL_CONNECTED) {
+//     delay(500);
+//     Serial.print(".");
+//   }
+//   Serial.println("\nWi-Fi connected!");
+//   Serial.print("IP Address: ");
+//   Serial.println(WiFi.localIP());
+
+//   // Start listening for ArtNet UDP packets
+//   udp.begin(ARTNET_PORT);
+//   Serial.println("Listening for ArtNet...");
+  
+// }
+
+// void loop() {
+
+//   int packetSize = udp.parsePacket();
+//   if (packetSize <= 0) return; // no packet
+
+//   uint8_t packetBuffer[530];
+//   udp.read(packetBuffer, packetSize);
+
+//   // Check for "Art-Net" header
+//   if (memcmp(packetBuffer, "Art-Net", 7) != 0) return;
+
+//   uint16_t opcode = packetBuffer[8] | (packetBuffer[9] << 8);
+
+//   // ---------- Handle ArtPoll ----------
+//   if (opcode == 0x2000) { // ArtPoll
+//     sendArtPollReply();
+//     return;
+//   }
+
+//   // ---------- Handle ArtDMX ----------
+//   if (opcode == 0x5000) { // ArtDMX
+//     uint8_t subnetUniverse = packetBuffer[14] & 0x0F; // low 4 bits = universe
+//     uint8_t net = packetBuffer[15];                   // net field
+//     uint16_t length = (packetBuffer[16] << 8) | packetBuffer[17];
+
+//     // Only process Net 0, Universe 0
+//     if (net == 0 && subnetUniverse == 0 && length <= 512) {
+//       memcpy(dmxData, packetBuffer + 18, length);
+
+//       process_dmx_data();
+//     }
+//   }
+// }
+
+
+// void process_dmx_data() {
+
+//   unsigned long now = millis();
+//   if (now - lastSendTime < sendInterval) return; // skip until interval passes
+//   lastSendTime = now;
+  
+//   bool changed[NUM_PANELS] = {false};
+//   byte newValues[NUM_PANELS][3];
+
+//   for (int i = 0; i < NUM_PANELS; i++) {
+//     byte r = dmxData[addresses[i] - 1];
+//     byte g = dmxData[addresses[i]];
+//     byte b = dmxData[addresses[i] + 1];
+
+//     newValues[i][0] = r;
+//     newValues[i][1] = g;
+//     newValues[i][2] = b;
+
+//     if (r != lastValues[i][0] || g != lastValues[i][1] ||
+//         b != lastValues[i][2]) {
+//       changed[i] = true;
+//     }
+//   }
+
+//   char *json = build_command_body(changed, newValues);
+//   if (json) {
+//     http.begin("http://192.168.0.10:16021/api/v1/dIvE41amRIMwsTsnA787LN77aHC2fHSc/effects");
+//     http.PUT(json);
+//     http.end();
+
+//     // Save new values as last sent
+//     memcpy(lastValues, newValues, sizeof(lastValues));
+//     free(json);
+//     }
+
+// }
+
+

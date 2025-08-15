@@ -1,12 +1,12 @@
-
 #include <Arduino.h>
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <WiFiUdp.h>
-
+#include <ESPmDNS.h>
 
 const char* ssid = "Big Booty Bitches";
 const char* password = "19FRBRF69";
+const char* nanoleaf_mdns_name = "Shapes-7C71";
 
 // DMX buffer (1-indexed: channel 1 = dmxData[0])
 uint8_t dmxData[512] = {0};
@@ -20,6 +20,8 @@ int addresses[NUM_PANELS] = {1, 4, 7, 10, 13, 16, 19};
 byte lastValues[NUM_PANELS][3];
 
 HTTPClient http;
+IPAddress nanoleafIP;
+
 
 unsigned long lastSendTime = 0;
 const unsigned long sendInterval = 30; // ms
@@ -117,6 +119,8 @@ void setup() {
     messages to the Serial Monitor. Lets set the baud rate to 115200. */
   Serial.begin(115200);
 
+  http.setReuse(true);
+
   WiFi.mode(WIFI_STA);
   WiFi.begin(ssid, password);
   Serial.print("Connecting to Wi-Fi");
@@ -127,6 +131,21 @@ void setup() {
   Serial.println("\nWi-Fi connected!");
   Serial.print("IP Address: ");
   Serial.println(WiFi.localIP());
+
+  if (!MDNS.begin("esp32")) {
+    Serial.println("Error starting mDNS");
+    return;
+  }
+
+  // Query the Nanoleaf device by hostname
+  nanoleafIP = MDNS.queryHost(nanoleaf_mdns_name);
+
+  if (nanoleafIP) {
+    Serial.print("Nanoleaf IP: ");
+    Serial.println(nanoleafIP);
+  } else {
+    Serial.println("Device not found via mDNS");
+  }
 
   // Start listening for ArtNet UDP packets
   udp.begin(ARTNET_PORT);
@@ -195,7 +214,7 @@ void process_dmx_data() {
 
   char *json = build_command_body(changed, newValues);
   if (json) {
-    http.begin("http://192.168.0.10:16021/api/v1/dIvE41amRIMwsTsnA787LN77aHC2fHSc/effects");
+    http.begin("http://" + nanoleafIP.toString() + ":16021/api/v1/dIvE41amRIMwsTsnA787LN77aHC2fHSc/effects");
     http.PUT(json);
     http.end();
 
