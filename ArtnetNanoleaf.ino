@@ -8,6 +8,11 @@ const char* ssid = "Big Booty Bitches";
 const char* password = "19FRBRF69";
 const char* nanoleaf_mdns_name = "Shapes-7C71";
 
+// Static IP configuration
+IPAddress local_IP(192, 168, 0, 200);     // ESP32 Static IP
+IPAddress gateway(192, 168, 0, 1);        // Usually your router IP
+IPAddress subnet(255, 255, 255, 0);       // Typical subnet mask
+
 // DMX buffer (1-indexed: channel 1 = dmxData[0])
 uint8_t dmxData[512] = {0};
 
@@ -129,6 +134,12 @@ void setup() {
   http.setReuse(true);
 
   WiFi.mode(WIFI_STA);
+
+  // Apply static IP
+  if (!WiFi.config(local_IP, gateway, subnet)) {
+    Serial.println("Static IP configuration failed.");
+  }
+
   WiFi.begin(ssid, password);
   Serial.print("Connecting to Wi-Fi");
   while (WiFi.status() != WL_CONNECTED) {
