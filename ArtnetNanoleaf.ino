@@ -22,6 +22,9 @@ byte lastValues[NUM_PANELS][3];
 HTTPClient http;
 IPAddress nanoleafIP;
 
+int global_speed;
+int speed_addr = 21;
+
 
 unsigned long lastSendTime = 0;
 const unsigned long sendInterval = 30; // ms
@@ -80,6 +83,10 @@ void sendArtPollReply() {
 
 }
 
+int scale_speed(int speed) {
+  return map(speed, 0, 255, 0, 6);
+}
+
 char *build_command_body(bool changed[], byte newValues[][3]) {
 
   char animData[1024] = {0};
@@ -91,11 +98,11 @@ char *build_command_body(bool changed[], byte newValues[][3]) {
       snprintf(panelBuf, sizeof(panelBuf), 
                "%d 1 %d %d %d %d %d ", 
                panels[i],
-               newValues[i][0], // R
-               newValues[i][1], // G
-               newValues[i][2], // B
-               0,               // W
-               1                // T (transition time)
+               newValues[i][0],           // R
+               newValues[i][1],           // G
+               newValues[i][2],           // B
+               0,                         // W
+               global_speed  // T (transition time)
       );
       strcat(animData, panelBuf);
       count++;
@@ -211,6 +218,8 @@ void process_dmx_data() {
       changed[i] = true;
     }
   }
+  
+  global_speed = scale_speed(dmxData[speed_addr]);
 
   char *json = build_command_body(changed, newValues);
   if (json) {
