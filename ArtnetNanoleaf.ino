@@ -3,6 +3,7 @@
 #include <HTTPClient.h>
 #include <WiFiUdp.h>
 #include <ESPmDNS.h>
+#include <IRremote.hpp>
 
 const char* ssid = "Big Booty Bitches";
 const char* password = "19FRBRF69";
@@ -24,11 +25,24 @@ int panels[NUM_PANELS] = {56468, 35215, 13395, 52554, 46990, 18486, 31256};
 int addresses[NUM_PANELS] = {1, 4, 7, 10, 13, 16, 19};
 byte lastValues[NUM_PANELS][3];
 
+#define SPEED_ADDR 21 // actually 22
+
+#define IR_START_ADDR 22 // actually 23
+
+#define IR_SEND_PIN 23
+
+int dmxLast[6] = {0};
+
+//POWER C1 C2 C3 C4 C5 C6 C7 LASER ROTATE- ROTATE+
+int commands[11] = {0x45, 0xC, 0x18, 0x5E, 0x8, 0x1C, 0x5A, 0x42, 0x47, 0x52, 0x4A};
+
 HTTPClient http;
 IPAddress nanoleafIP;
 
 int global_speed;
-int speed_addr = 21;
+
+bool redOn, blueOn, greenOn, pwrOn, laserOn = false;
+int rotation = 0;
 
 
 unsigned long lastSendTime = 0;
@@ -126,7 +140,7 @@ char *build_command_body(bool changed[], byte newValues[][3]) {
   return json;
 }
 
-void setup() {
+void beginNetwork() {
   /* Start the serial connection back to the computer so that we can log
     messages to the Serial Monitor. Lets set the baud rate to 115200. */
   Serial.begin(115200);
@@ -171,8 +185,8 @@ void setup() {
   
 }
 
-void loop() {
 
+void readArtnet() {
   int packetSize = udp.parsePacket();
   if (packetSize <= 0) return; // no packet
 
@@ -205,6 +219,74 @@ void loop() {
   }
 }
 
+void sendCommand(int index) {
+  IrSender.sendNEC(0x0, commands[index], 1);
+}
+
+void setup() {
+  beginNetwork();
+
+  IrSender.begin(IR_SEND_PIN);
+}
+
+void loop() {
+  readArtnet();
+}
+
+int lastRGBCommand = -1;
+
+void updateRGB() {
+    if (!pwrOn) {
+        if (lastRGBCommand != 0) { sendCommand(0); lastRGBCommand = 0; }
+        return;
+    }
+
+    int cmd = -1;
+    if (redOn && greenOn && blueOn) cmd = 7;
+    else if (redOn && blueOn)       cmd = 6;
+    else if (redOn && greenOn)      cmd = 5;
+    else if (blueOn && greenOn)     cmd = 4;
+    else if (redOn)                 cmd = 3;
+    else if (greenOn)               cmd = 2;
+    else if (blueOn)                cmd = 1;
+
+    if (cmd != -1 && cmd != lastRGBCommand) {
+        sendCommand(cmd);
+        lastRGBCommand = cmd;
+    }
+}
+
+
+void processIR() {
+  for (int ch = IR_START_ADDR; ch < (IR_START_ADDR + 6); ch++) {
+    int idx = ch - IR_START_ADDR;
+    if (dmxData[ch] != dmxLast[idx]) {
+      switch(idx) {
+        case 0: redOn   = (dmxData[ch] == 255); break;
+        case 1: greenOn = (dmxData[ch] == 255); break;
+        case 2: blueOn  = (dmxData[ch] == 255); break;
+        case 3:
+          pwrOn = (dmxData[ch] == 255);
+          break;
+        case 4: // Laser momentary
+          if (dmxData[ch] == 255 && !laserOn) {
+              sendCommand(8);  // fire laser
+              laserOn = true;
+          } else if (dmxData[ch] < 255) {
+              laserOn = false; // reset trigger
+          }
+          break;
+        case 5: // Rotation
+          if (dmxData[ch] == 0)        sendCommand(9);
+          else if (dmxData[ch] == 255) sendCommand(10);
+          break;
+      }
+      dmxLast[idx] = dmxData[ch];
+    }
+  }
+
+  updateRGB();
+}
 
 void process_dmx_data() {
 
@@ -230,7 +312,9 @@ void process_dmx_data() {
     }
   }
   
-  global_speed = scale_speed(dmxData[speed_addr]);
+  global_speed = scale_speed(dmxData[SPEED_ADDR]);
+
+  processIR();
 
   char *json = build_command_body(changed, newValues);
   if (json) {
@@ -241,8 +325,17 @@ void process_dmx_data() {
     // Save new values as last sent
     memcpy(lastValues, newValues, sizeof(lastValues));
     free(json);
-    }
+  }
 
 }
 
+/* DMX Profile
 
+Ch. 1 - Red (0-254 off, 255 on)
+Ch. 2 - Green
+Ch. 3 - Blue
+Ch 4. - Power (0-254 nothing, 255 send once)
+Ch 5. - Laser (0-254 nothing, 255 send once)
+Ch 6. - Rotate (0-10 Rot -, 11-245 nothing, 246-255 Rot +)
+
+*/
